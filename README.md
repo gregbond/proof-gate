@@ -1,174 +1,49 @@
-# proof-gate
+# Proof Gate
 
-A tiny CLI and GitHub Action that makes `done` require class-aware, inspectable evidence.
+**When AI says it’s done, how do you know?**
 
-Most workflows use one word for several different claims:
-
-- code changed
-- checks passed
-- a PR merged
-- a deploy marker moved
-- a live system behaved correctly
-- a team correctly decided not to ship
-
-`proof-gate` forces the claim to name its proof class and then runs the matching verifier. It does not pretend that a pointer is truth. Every pass prints an honesty depth:
+Paste this into the same conversation before you act on the answer.
 
 ```text
-existence < shape < inspected < reran
+What did you actually check, and what did you see? What’s still uncertain? Give me one quick way to check the result myself.
 ```
 
-## Install
+You can use it in any chat. There’s nothing to install.
 
-```bash
-npx @relaxedg/proof-gate@latest --help
-```
+## Try it on a spreadsheet
 
-For a local checkout:
+Suppose you asked an assistant to clean up a customer list. It says, “Done. I removed the duplicates.”
 
-```bash
-npm install
-npm run build
-npm test
-npm run check
-```
+Here’s an example of what you might learn when you ask.
 
-## Quick demo
+> I kept the first row for each email address. I didn’t check whether two people share an address. Pick a shared address in the original and look up both names in the cleaned copy.
 
-```bash
-npx @relaxedg/proof-gate@latest check examples/toy-service/tasks
-```
+If two names became one, keep the original. Decide what counts as a duplicate before you import the list.
 
-Example output:
+The answer is still a claim. **The useful part is the check you can do yourself.**
 
-```text
-PASS LOCAL-1 [local/existence]: file exists: ../evidence/unit-test.txt
-PASS PR-1 [ci/shape]: GitHub CI/PR URL shape accepted: https://github.com/gregbond/proof-gate/actions/runs/123456789
-PASS MERGED-1 [ci/shape]: GitHub CI/PR URL shape accepted: https://github.com/gregbond/proof-gate/commit/abcdef1
-PASS DEPLOY-1 [deploy/inspected]: release marker sha matches abc123
-PASS RUNTIME-1 [runtime/inspected]: runtime receipt status 200
-PASS NO-GO-1 [no-go/inspected]: no-go evidence file inspected: ../evidence/no-go.md
-```
+## Try another example
 
-And the two lies this exists to reject:
+| When you hear | Ask for a check you can repeat |
+| --- | --- |
+| “Your flight includes a bag.” | Find the baggage allowance for your fare on the airline’s booking page. |
+| “This study supports the headline.” | Open the cited table and compare who was studied with who the headline describes. |
+| “The password reset works.” | Find out which site was tested and whether anyone signed in with the new password. |
+| “The reminder ran.” | Look for the message in a test inbox. A scheduled job can finish before delivery. |
+| “Revenue grew.” | Compare the dates on both totals. Is either period incomplete? |
 
-```text
-FAIL LIE-1: status=done requires a proof_state from local_only, pr_open, merged, deployed, runtime_proven, closed_no_go; got missing
-FAIL LIE-2: proof_state=runtime_proven cannot be justified by class=local; expected one of runtime, db, visual
-```
+Sometimes the right answer is “I couldn’t check that.” A useful handoff can end with a reason to wait.
 
-## Proof classes
+## Save it for later
 
-Opinionated defaults:
+- [Instructions for AGENTS.md, CLAUDE.md and custom instructions](docs/instructions.md)
+- [Why I ask what happened after the test passed](docs/after-the-test.md)
+- [The original essay, Done Means Proven](docs/done-means-proven.md)
 
-- `local`: local files or commands
-- `ci`: CI, PR, check, or commit evidence
-- `deploy`: release marker inspection, usually a SHA comparison
-- `runtime`: live healthcheck rerun or saved runtime receipt inspection
-- `db`: query rerun or DB receipt inspection
-- `visual`: screenshot/image inspection
-- `no-go`: proof that the correct outcome was not to ship
+Did the check change what you did next? [Share an example](https://github.com/gregbond/proof-gate/issues/new) in your own words. Leave out names, private data and screenshots of real work.
 
-`closed_no_go` is first-class. A stopped lane can be the correct result when the proof says stop.
+## Optional developer tools
 
-## Task contract
+The [v0.1 CLI and GitHub Action](docs/cli.md) check structured evidence in tasks and pull requests. A passing URL format check says nothing about whether a change merged. A successful HTTP response alone can’t tell you whether someone completed the task. Read the [verifier limits](docs/cli.md#what-v01-can-and-cannot-prove) before relying on a pass.
 
-```yaml
-id: RUNTIME-1
-status: done
-proof_state: runtime_proven
-proof:
-  class: runtime
-  evidence:
-    - type: receipt
-      value: ../evidence/runtime-receipt.json
-      expected_status: 200
-```
-
-`status: done` requires a non-`none` `proof_state`, a coherent `proof.class`, and at least one evidence pointer that the class verifier can inspect or rerun.
-
-## PR body check
-
-Put a fenced `Proof:` block in the PR body:
-
-````markdown
-Proof:
-```yaml
-id: PR-42
-status: done
-proof_state: deployed
-expected_sha: abc123
-proof:
-  class: deploy
-  evidence:
-    - type: release_json
-      value: examples/toy-service/release.json
-      expected_sha: abc123
-```
-````
-
-Then run:
-
-```bash
-proof-gate check-pr pr-body.md
-```
-
-## GitHub Action
-
-```yaml
-name: proof-gate
-on:
-  pull_request:
-    types: [opened, edited, synchronize, reopened]
-
-jobs:
-  proof-gate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: gregbond/proof-gate@v0.1
-        with:
-          mode: pr
-```
-
-For a task directory:
-
-```yaml
-- uses: actions/checkout@v5
-- uses: gregbond/proof-gate@v0.1
-  with:
-    mode: check
-    path: examples/toy-service/tasks
-```
-
-## What v0.1 can and cannot prove
-
-`proof-gate` does not magically prove every external truth. It makes proof claims inspectable, class-aware, and verifier-backed with explicit honesty depth.
-
-Current verifier depths:
-
-| Class | v0.1 behavior | Typical depth |
-| --- | --- | --- |
-| local | file exists, or command exits 0 with `--allow-exec` | existence or reran |
-| ci | GitHub PR, commit, check, or Actions run URL shape | shape |
-| deploy | reads release marker and compares SHA | inspected |
-| runtime | reads saved receipt, or performs GET with `--network` | inspected or reran |
-| db | reads count receipt, or runs command/query with `--allow-exec` | inspected or reran |
-| visual | verifies screenshot magic bytes | inspected |
-| no-go | requires reason plus non-empty file or URL | inspected or shape |
-
-The class to verifier seam is the product. Richer adapters should raise claims from `existence` or `shape` to `inspected` or `reran`.
-
-## Contributing
-
-v0.1 is intentionally small. The most useful contributions are new verifiers that raise honesty depth from `existence` or `shape` to `inspected` or `reran`, especially for real CI, deploy, runtime, DB, and issue-tracker workflows.
-
-If you try `proof-gate` and it does not fit where your team declares "done," please open an issue with:
-
-- where the done signal lives
-- what evidence already exists
-- what proof class you expected
-- what verifier would make the claim inspectable or rerunnable
-
-## Essay
-
-Read the launch essay: [Done Means Proven](docs/done-means-proven.md).
+[MIT license](LICENSE)
