@@ -28,6 +28,14 @@ inputs:
     description: Allow command/query verifiers.
     required: false
     default: "false"
+  judge:
+    description: Send each claim and its evidence files to Nace and flag claims the evidence contradicts. Needs nace-api-key and a proof-gate version with --judge.
+    required: false
+    default: "false"
+  nace-api-key:
+    description: Nace API key for judge. Pass it from a secret.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -42,11 +50,14 @@ runs:
         INPUT_PR_BODY_FILE: ${{ inputs.pr-body-file }}
         INPUT_NETWORK: ${{ inputs.network }}
         INPUT_ALLOW_EXEC: ${{ inputs.allow-exec }}
+        INPUT_JUDGE: ${{ inputs.judge }}
+        NACE_API_KEY: ${{ inputs.nace-api-key }}
       run: |
         set -euo pipefail
         args=()
         if [ "${INPUT_NETWORK}" = "true" ]; then args+=(--network); fi
         if [ "${INPUT_ALLOW_EXEC}" = "true" ]; then args+=(--allow-exec); fi
+        if [ "${INPUT_JUDGE}" = "true" ]; then args+=(--judge); fi
         if [ "${INPUT_MODE}" = "check" ]; then
           proof-gate check "${INPUT_PATH}" "${args[@]}"
           exit $?

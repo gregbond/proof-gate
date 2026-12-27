@@ -1,7 +1,9 @@
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { expectedClassesForState, maxDepth, normalizeProofClass, normalizeProofState } from "./config.js";
+import { expectedClassesForState, minDepth, normalizeProofClass, normalizeProofState } from "./config.js";
+import { formatJudge, judgeClaim } from "./judge.js";
+import type { JudgeOptions } from "./judge.js";
 import type { EvidencePointer, ProofBlock, ProofCheckResult, VerifierResult } from "./types.js";
 import type { ProofClass } from "./config.js";
 
@@ -23,8 +25,8 @@ function resolveEvidencePath(raw: string, baseDir: string): string {
   return path.isAbsolute(raw) ? raw : path.resolve(baseDir, raw);
 }
 
-function pass(className: ProofClass, depth: "existence" | "shape" | "inspected" | "reran", message: string): VerifierResult {
-  return { ok: true, className, depth, message };
+function pass(className: ProofClass, depth: "existence" | "shape" | "inspected" | "reran", message: string, file?: string): VerifierResult {
+  return { ok: true, className, depth, message, file };
 }
 
 function fail(className: ProofClass, message: string): VerifierResult {
@@ -56,7 +58,7 @@ function verifyLocal(evidence: EvidencePointer, block: ProofBlock, baseDir: stri
   }
   const filePath = resolveEvidencePath(value, baseDir);
   if (!fs.existsSync(filePath)) return fail("local", `file does not exist: ${value}`);
-  return pass("local", "existence", `file exists: ${value}`);
+  return pass("local", "existence", `file exists: ${value}`, filePath);
 }
 
 function verifyCi(evidence: EvidencePointer): VerifierResult {
@@ -78,7 +80,7 @@ function verifyDeploy(evidence: EvidencePointer, block: ProofBlock, baseDir: str
   const actualSha = String(marker?.sha || marker?.commit || marker?.release_sha || "");
   if (!actualSha) return fail("deploy", `release marker has no sha-like field: ${value}`);
   if (actualSha !== expectedSha) return fail("deploy", `release marker sha mismatch: expected ${expectedSha}, got ${actualSha}`);
-  return pass("deploy", "inspected", `release marker sha matches ${expectedSha}`);
+  return pass("deploy", "inspected", `release marker sha matches ${expectedSha}`, filePath);
 }
 
 async function verifyRuntime(evidence: EvidencePointer, block: ProofBlock, baseDir: string, network: boolean): Promise<VerifierResult> {
@@ -97,7 +99,7 @@ async function verifyRuntime(evidence: EvidencePointer, block: ProofBlock, baseD
   const status = numeric(receipt?.status_code ?? receipt?.status ?? receipt?.http_status);
   if (status === undefined) return fail("runtime", `runtime receipt has no status field: ${value}`);
   if (status !== expectedStatus) return fail("runtime", `runtime receipt expected ${expectedStatus}, got ${status}`);
-  return pass("runtime", "inspected", `runtime receipt status ${status}`);
+  return pass("runtime", "inspected", `runtime receipt status ${status}`, filePath);
 }
 
 function verifyDb(evidence: EvidencePointer, block: ProofBlock, baseDir: string, allowExec: boolean): VerifierResult {
@@ -116,7 +118,7 @@ function verifyDb(evidence: EvidencePointer, block: ProofBlock, baseDir: string,
   if (expectedCount !== undefined && actualCount !== expectedCount) {
     return fail("db", `db receipt expected count ${expectedCount}, got ${actualCount ?? "missing"}`);
   }
-  return pass("db", "inspected", expectedCount === undefined ? "db receipt inspected" : `db count ${actualCount}`);
+  return pass("db", "inspected", expectedCount === undefined ? "db receipt inspected" : `db count ${actualCount}`, filePath);
 }
 
 function verifyVisual(evidence: EvidencePointer, block: ProofBlock, baseDir: string): VerifierResult {
@@ -129,7 +131,7 @@ function verifyVisual(evidence: EvidencePointer, block: ProofBlock, baseDir: str
   const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   const isGif = bytes.length >= 6 && bytes.subarray(0, 3).toString("ascii") === "GIF";
   if (!isPng && !isJpeg && !isGif) return fail("visual", `screenshot is not PNG/JPEG/GIF by magic bytes: ${value}`);
-  return pass("visual", "inspected", `image magic bytes verified: ${value}`);
+  return pass("visual", "inspected", `image magic bytes verified: ${value}`, filePath);
 }
 
 function verifyNoGo(evidence: EvidencePointer, block: ProofBlock, baseDir: string): VerifierResult {
@@ -141,7 +143,7 @@ function verifyNoGo(evidence: EvidencePointer, block: ProofBlock, baseDir: strin
   const filePath = resolveEvidencePath(value, baseDir);
   if (!fs.existsSync(filePath)) return fail("no-go", `no-go evidence file does not exist: ${value}`);
   if (fs.statSync(filePath).size === 0) return fail("no-go", `no-go evidence file is empty: ${value}`);
-  return pass("no-go", "inspected", `no-go evidence file inspected: ${value}`);
+  return pass("no-go", "inspected", `no-go evidence file inspected: ${value}`, filePath);
 }
 
 async function verifyEvidence(className: ProofClass, evidence: EvidencePointer, block: ProofBlock, baseDir: string, network: boolean, allowExec: boolean): Promise<VerifierResult> {
@@ -163,7 +165,7 @@ async function verifyEvidence(className: ProofClass, evidence: EvidencePointer, 
   }
 }
 
-export async function checkProofBlock(block: ProofBlock, options: { filePath?: string; network?: boolean; allowExec?: boolean } = {}): Promise<ProofCheckResult> {
+export async function checkProofBlock(block: ProofBlock, options: { filePath?: string; network?: boolean; allowExec?: boolean; judge?: JudgeOptions } = {}): Promise<ProofCheckResult> {
   const id = idFor(block);
   const status = block.status?.trim().toLowerCase();
   const rawState = block.proof_state;
@@ -196,6 +198,11 @@ export async function checkProofBlock(block: ProofBlock, options: { filePath?: s
   const failed = results.find((result) => !result.ok);
   if (failed && !failed.ok) return { ok: false, id, message: failed.message };
   const passes = results.filter((result): result is Extract<VerifierResult, { ok: true }> => result.ok);
-  const depth = maxDepth(passes.map((result) => result.depth));
-  return { ok: true, id, proofState, className, depth, message: passes.map((result) => result.message).join("; ") };
+  const depth = minDepth(passes.map((result) => result.depth));
+  const message = passes.map((result) => result.message).join("; ");
+  if (!options.judge) return { ok: true, id, proofState, className, depth, message };
+  const judge = await judgeClaim(block, passes.map((result) => result.file), options.judge);
+  // The cutoffs aren't calibrated yet, so a contradiction is flagged, never failed.
+  const judged = judge.status === "contradicted" ? `evidence contradicts the claim, ${formatJudge(judge)}; ${message}` : `${message}; ${formatJudge(judge)}`;
+  return { ok: true, id, proofState, className, depth, judge, message: judged };
 }

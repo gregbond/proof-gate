@@ -46,6 +46,7 @@ export function depthRank(depth: HonestyDepth): number {
   return HONESTY_DEPTHS.indexOf(depth);
 }
 
-export function maxDepth(depths: HonestyDepth[]): HonestyDepth {
-  return depths.reduce((best, next) => (depthRank(next) > depthRank(best) ? next : best), "existence" as HonestyDepth);
+/** A claim is only as well checked as its least checked evidence. */
+export function minDepth(depths: HonestyDepth[]): HonestyDepth {
+  return depths.reduce((worst, next) => (depthRank(next) < depthRank(worst) ? next : worst), "reran" as HonestyDepth);
 }

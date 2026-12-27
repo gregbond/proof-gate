@@ -13,7 +13,7 @@ Most workflows use one word for several different claims:
 - a live system behaved correctly
 - a team correctly decided not to ship
 
-`proof-gate` forces the claim to name its proof class and then runs the matching verifier. It does not pretend that a pointer is truth. Every pass prints an honesty depth:
+`proof-gate` forces the claim to name its proof class and then runs the matching verifier. It does not pretend that a pointer is truth. Every pass prints an honesty depth. With several pieces of evidence, it's the depth of the least checked one:
 
 ```text
 existence < shape < inspected < reran
@@ -87,6 +87,44 @@ proof:
 ```
 
 `status: done` requires a non-`none` `proof_state`, a coherent `proof.class`, and at least one evidence pointer that the class verifier can inspect or rerun.
+
+## Does the evidence support the claim?
+
+The checks above confirm that evidence exists and is the right kind. They don't read it. Test output that says "3 failed" still passes as a local file.
+
+Add a `claim` and run with `--judge` to check that too:
+
+```yaml
+id: LOGIN-1
+status: done
+claim: All login tests pass
+proof_state: local_only
+proof:
+  class: local
+  evidence:
+    - value: ../evidence/login-tests.txt
+```
+
+```bash
+export NACE_API_KEY=nace_sk_...
+proof-gate check tasks --judge
+```
+
+`--judge` asks [Drex](https://console.nace.ai/docs/drex), a hosted decision model, for the probability that the evidence supports the claim and the probability that it contradicts it.
+
+| Output | Meaning | Result |
+| --- | --- | --- |
+| `judge=supported` | Support is 0.5 or higher | Pass |
+| `judge=weak` | Support is below 0.5 | Pass, flagged |
+| `judge=contradicted` | Contradiction is 0.7 or higher | Pass, flagged first in the message |
+| `judge=skipped` | No claim, or evidence it can't send | Pass, not judged |
+| `judge=unavailable` | No key, or no usable answer from Drex | Pass, not judged |
+
+The score is a model's opinion of the evidence. It flags claims for you to look at. It never fails one, and it never raises the honesty depth. The cutoffs are starting points that haven't been calibrated, so try them on your own past claims first.
+
+**What gets sent.** The claim and the full text of its evidence files go to Nace. Files outside the working directory, files under `.git`, binary files and URL or command evidence are never sent. Check [Nace's retention terms](https://console.nace.ai/privacy) before using it on private work.
+
+In the GitHub Action, set `judge: "true"` and pass `nace-api-key` from a secret. GitHub doesn't give secrets to pull requests from forks, so those print `judge=unavailable`. Avoid combining it with `allow-exec` on pull requests you don't trust, because those commands could read the key.
 
 ## PR body check
 
