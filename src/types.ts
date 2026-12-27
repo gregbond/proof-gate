@@ -21,6 +21,8 @@ export interface ProofDetails {
 export interface ProofBlock {
   id?: string;
   status?: string;
+  /** What is true now, in one sentence. Judged against the evidence with --judge. */
+  claim?: string;
   proof_state?: string;
   expected_sha?: string;
   expected_status?: number;
@@ -41,6 +43,8 @@ export interface VerifierPass {
   className: ProofClass;
   depth: HonestyDepth;
   message: string;
+  /** The evidence file, when the evidence is a file. */
+  file?: string;
 }
 
 export interface VerifierFail {
@@ -51,6 +55,10 @@ export interface VerifierFail {
 
 export type VerifierResult = VerifierPass | VerifierFail;
 
+export type JudgeResult =
+  | { status: "supported" | "weak" | "contradicted"; support: number; contradiction: number }
+  | { status: "skipped" | "unavailable"; reason: string };
+
 export interface ProofCheckPass {
   ok: true;
   id: string;
@@ -58,12 +66,14 @@ export interface ProofCheckPass {
   className: ProofClass;
   depth: HonestyDepth;
   message: string;
+  judge?: JudgeResult;
 }
 
 export interface ProofCheckFail {
   ok: false;
   id: string;
   message: string;
+  judge?: JudgeResult;
 }
 
 export type ProofCheckResult = ProofCheckPass | ProofCheckFail;

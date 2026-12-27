@@ -1,10 +1,18 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { discoverProofFiles, parsePrBodyFile } from "../src/parse.js";
 import { checkProofBlock } from "../src/verify.js";
 import type { ProofBlock } from "../src/types.js";
+
+function drex(support: number, contradiction: number) {
+  return vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify({ answers: { supported: { noul: support }, contradicted: { noul: contradiction } } })));
+}
+
+function claimed(claim: string | undefined, value: string): ProofBlock {
+  return { id: "CLAIM", status: "done", claim, proof_state: "local_only", proof: { class: "local", evidence: { value } } };
+}
 
 function tempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "proof-gate-test-"));
@@ -120,5 +128,107 @@ describe("proof-gate", () => {
     const result = await checkProofBlock(block, { filePath: path.join(dir, "task.yml") });
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.depth).toBe("inspected");
+  });
+});
+
+describe("depth", () => {
+  it("reports the least checked evidence, not the most", async () => {
+    const dir = tempDir();
+    write(dir, "out.txt", "3 failed");
+    const block: ProofBlock = { id: "MIXED", status: "done", proof_state: "local_only", proof: { class: "local", evidence: [{ value: "out.txt" }, { type: "command", value: "true" }] } };
+    const result = await checkProofBlock(block, { filePath: path.join(dir, "task.yml"), allowExec: true });
+    expect(result.ok && result.depth).toBe("existence");
+  });
+});
+
+describe("judge", () => {
+  const setup = (content: string | Buffer = "14 passed, 3 failed") => {
+    const dir = tempDir();
+    write(dir, "out.txt", content);
+    return { dir, filePath: path.join(dir, "task.yml") };
+  };
+
+  it("does nothing unless asked", async () => {
+    const { filePath } = setup();
+    const result = await checkProofBlock(claimed("All tests pass", "out.txt"), { filePath });
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.judge).toBeUndefined();
+  });
+
+  it("fails when the evidence contradicts the claim", async () => {
+    const { dir, filePath } = setup();
+    const fetchFn = drex(0.04, 0.97);
+    const result = await checkProofBlock(claimed("All tests pass", "out.txt"), { filePath, judge: { apiKey: "k", rootDir: dir, fetchFn } });
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain("support=0.04 contradiction=0.97");
+    const body = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body));
+    expect(body.state).toEqual({ claim: "All tests pass", evidence: ["14 passed, 3 failed"] });
+  });
+
+  it("flags weak support without failing, and never raises the depth", async () => {
+    const { dir, filePath } = setup();
+    const weak = await checkProofBlock(claimed("Users can sign in", "out.txt"), { filePath, judge: { apiKey: "k", rootDir: dir, fetchFn: drex(0.2, 0.1) } });
+    expect(weak.ok && weak.judge?.status).toBe("weak");
+    const strong = await checkProofBlock(claimed("Tests ran", "out.txt"), { filePath, judge: { apiKey: "k", rootDir: dir, fetchFn: drex(0.99, 0.01) } });
+    expect(strong.ok && strong.judge?.status).toBe("supported");
+    expect(strong.ok && strong.depth).toBe("existence");
+  });
+
+  it("skips a block with no claim", async () => {
+    const { dir, filePath } = setup();
+    const fetchFn = drex(1, 0);
+    const result = await checkProofBlock(claimed(undefined, "out.txt"), { filePath, judge: { apiKey: "k", rootDir: dir, fetchFn } });
+    expect(result.message).toContain("judge=skipped (no claim)");
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("never sends evidence from outside the root, .git, or binary files", async () => {
+    const outside = setup("secret");
+    const { dir, filePath } = setup(Buffer.from([1, 0, 2]));
+    write(dir, ".git/config", "token");
+    fs.symlinkSync(path.join(outside.dir, "out.txt"), path.join(dir, "link.txt"));
+    const fetchFn = drex(1, 0);
+    for (const value of [path.join(outside.dir, "out.txt"), "link.txt", ".git/config", "out.txt"]) {
+      const result = await checkProofBlock(claimed("x", value), { filePath, judge: { apiKey: "k", rootDir: dir, fetchFn } });
+      expect(result.message).toContain("judge=skipped");
+    }
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("skips evidence it can't read as a file", async () => {
+    const { dir, filePath } = setup();
+    const block: ProofBlock = { ...claimed("x", ""), proof: { class: "local", evidence: [{ value: "out.txt" }, { type: "command", value: "true" }] } };
+    const fetchFn = drex(1, 0);
+    const result = await checkProofBlock(block, { filePath, allowExec: true, judge: { apiKey: "k", rootDir: dir, fetchFn } });
+    expect(result.message).toContain("only file evidence can be judged");
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("says unavailable when there is no key", async () => {
+    const { dir, filePath } = setup();
+    const result = await checkProofBlock(claimed("x", "out.txt"), { filePath, judge: { apiKey: "", rootDir: dir, fetchFn: drex(1, 0) } });
+    expect(result.ok).toBe(true);
+    expect(result.message).toContain("judge=unavailable (NACE_API_KEY is not set)");
+  });
+
+  it("retries overload, honors retry-after-ms, and does not retry a bad key", async () => {
+    const { dir, filePath } = setup();
+    const sleep = vi.fn(async () => {});
+    const busyThenOk = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("{}", { status: 529, headers: { "retry-after-ms": "2000" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ answers: { supported: { noul: 0.9 }, contradicted: { noul: 0.1 } } })));
+    const ok = await checkProofBlock(claimed("x", "out.txt"), { filePath, judge: { apiKey: "k", rootDir: dir, fetchFn: busyThenOk, sleep } });
+    expect(ok.ok && ok.judge?.status).toBe("supported");
+    expect(sleep).toHaveBeenCalledWith(2000);
+    const denied = vi.fn<typeof fetch>(async () => new Response("{}", { status: 401 }));
+    const bad = await checkProofBlock(claimed("x", "out.txt"), { filePath, judge: { apiKey: "k", rootDir: dir, fetchFn: denied, sleep } });
+    expect(bad.message).toContain("judge=unavailable (HTTP 401)");
+    expect(denied).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats an unexpected response as unavailable, not as a pass", async () => {
+    const { dir, filePath } = setup();
+    const result = await checkProofBlock(claimed("x", "out.txt"), { filePath, judge: { apiKey: "k", rootDir: dir, fetchFn: async () => new Response("{}") } });
+    expect(result.message).toContain("judge=unavailable (unexpected response)");
   });
 });

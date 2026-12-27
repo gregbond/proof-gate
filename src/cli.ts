@@ -1,19 +1,23 @@
 #!/usr/bin/env node
 import path from "node:path";
 import { discoverProofFiles, parsePrBodyFile, readProofFile } from "./parse.js";
+import type { JudgeOptions } from "./judge.js";
 import { checkProofBlock } from "./verify.js";
 
 interface CliOptions {
   network: boolean;
   allowExec: boolean;
+  judge?: JudgeOptions;
 }
 
 function usage(): string {
   return `proof-gate
 
 Usage:
-  proof-gate check <file-or-directory> [--network] [--allow-exec]
-  proof-gate check-pr <pr-body-file> [--network] [--allow-exec]
+  proof-gate check <file-or-directory> [--network] [--allow-exec] [--judge]
+  proof-gate check-pr <pr-body-file> [--network] [--allow-exec] [--judge]
+
+--judge sends each claim and its evidence files to Nace. It needs NACE_API_KEY.
 
 Examples:
   proof-gate check examples/toy-service/tasks
@@ -27,6 +31,7 @@ function parseFlags(args: string[]): { positional: string[]; options: CliOptions
   for (const arg of args) {
     if (arg === "--network") options.network = true;
     else if (arg === "--allow-exec") options.allowExec = true;
+    else if (arg === "--judge") options.judge = {};
     else positional.push(arg);
   }
   return { positional, options };
