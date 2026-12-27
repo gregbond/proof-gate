@@ -116,11 +116,11 @@ proof-gate check tasks --judge
 | --- | --- | --- |
 | `judge=supported` | Support is 0.5 or higher | Pass |
 | `judge=weak` | Support is below 0.5 | Pass, flagged |
-| `judge=contradicted` | Contradiction is 0.7 or higher | Fail |
+| `judge=contradicted` | Contradiction is 0.7 or higher | Pass, flagged first in the message |
 | `judge=skipped` | No claim, or evidence it can't send | Pass, not judged |
 | `judge=unavailable` | No key, or no usable answer from Drex | Pass, not judged |
 
-The score is a model's opinion of the evidence. It can fail a claim, but it never raises the honesty depth. The cutoffs are starting points that haven't been calibrated, so try them on your own past claims first.
+The score is a model's opinion of the evidence. It flags claims for you to look at. It never fails one, and it never raises the honesty depth. The cutoffs are starting points that haven't been calibrated, so try them on your own past claims first.
 
 **What gets sent.** The claim and the full text of its evidence files go to Nace. Files outside the working directory, files under `.git`, binary files and URL or command evidence are never sent. Check [Nace's retention terms](https://console.nace.ai/privacy) before using it on private work.
 

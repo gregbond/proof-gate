@@ -29,7 +29,7 @@ inputs:
     required: false
     default: "false"
   judge:
-    description: Send each claim and its evidence files to Nace and fail when they contradict. Needs nace-api-key and a proof-gate version with --judge.
+    description: Send each claim and its evidence files to Nace and flag claims the evidence contradicts. Needs nace-api-key and a proof-gate version with --judge.
     required: false
     default: "false"
   nace-api-key:

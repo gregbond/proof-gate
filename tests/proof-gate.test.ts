@@ -155,12 +155,14 @@ describe("judge", () => {
     expect(result.ok && result.judge).toBeUndefined();
   });
 
-  it("fails when the evidence contradicts the claim", async () => {
+  it("flags contradicted claims first in the message, without failing them", async () => {
     const { dir, filePath } = setup();
     const fetchFn = drex(0.04, 0.97);
     const result = await checkProofBlock(claimed("All tests pass", "out.txt"), { filePath, judge: { apiKey: "k", rootDir: dir, fetchFn } });
-    expect(result.ok).toBe(false);
-    expect(result.message).toContain("support=0.04 contradiction=0.97");
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.judge?.status).toBe("contradicted");
+    expect(result.ok && result.depth).toBe("existence");
+    expect(result.message).toMatch(/^evidence contradicts the claim, judge=contradicted support=0\.04 contradiction=0\.97; /);
     const body = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body));
     expect(body.state).toEqual({ claim: "All tests pass", evidence: ["14 passed, 3 failed"] });
   });

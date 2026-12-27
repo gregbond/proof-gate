@@ -6,7 +6,7 @@ export const JUDGE_URL = "https://console.nace.ai/v1/systemone";
 export const JUDGE_MODEL = "drex-max-v2.5";
 
 // Starting points, not calibrated values. See docs/cli.md.
-export const CONTRADICTION_FAILS_AT = 0.7;
+export const CONTRADICTION_FLAGS_AT = 0.7;
 export const SUPPORT_IS_WEAK_BELOW = 0.5;
 
 const MAX_EVIDENCE_CHARS = 200_000;
@@ -69,7 +69,7 @@ async function ask(body: unknown, apiKey: string, options: JudgeOptions): Promis
         if (support === undefined || contradiction === undefined) {
           return { status: "unavailable", reason: "unexpected response" };
         }
-        const status = contradiction >= CONTRADICTION_FAILS_AT ? "contradicted" : support < SUPPORT_IS_WEAK_BELOW ? "weak" : "supported";
+        const status = contradiction >= CONTRADICTION_FLAGS_AT ? "contradicted" : support < SUPPORT_IS_WEAK_BELOW ? "weak" : "supported";
         return { status, support, contradiction };
       }
       reason = `HTTP ${response.status}`;

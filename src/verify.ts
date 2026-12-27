@@ -202,8 +202,7 @@ export async function checkProofBlock(block: ProofBlock, options: { filePath?: s
   const message = passes.map((result) => result.message).join("; ");
   if (!options.judge) return { ok: true, id, proofState, className, depth, message };
   const judge = await judgeClaim(block, passes.map((result) => result.file), options.judge);
-  if (judge.status === "contradicted") {
-    return { ok: false, id, judge, message: `evidence contradicts the claim [${className}/${depth}] ${formatJudge(judge)}` };
-  }
-  return { ok: true, id, proofState, className, depth, judge, message: `${message}; ${formatJudge(judge)}` };
+  // The cutoffs aren't calibrated yet, so a contradiction is flagged, never failed.
+  const judged = judge.status === "contradicted" ? `evidence contradicts the claim, ${formatJudge(judge)}; ${message}` : `${message}; ${formatJudge(judge)}`;
+  return { ok: true, id, proofState, className, depth, judge, message: judged };
 }

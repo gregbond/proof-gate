@@ -73,7 +73,6 @@ export interface ProofCheckFail {
   ok: false;
   id: string;
   message: string;
-  judge?: JudgeResult;
 }
 
 export type ProofCheckResult = ProofCheckPass | ProofCheckFail;
