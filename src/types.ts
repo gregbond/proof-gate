@@ -19,7 +19,7 @@ export interface ProofDetails {
 }
 
 export interface ProofBlock {
-  id?: string;
+  id?: string | number;
   status?: string;
   proof_state?: string;
   expected_sha?: string;
@@ -32,6 +32,9 @@ export interface ProofBlock {
 export interface CheckContext {
   filePath?: string;
   baseDir: string;
+  /** Evidence outside this folder is refused. Set for PR bodies, which anyone may write. */
+  rootDir?: string;
+  github: boolean;
   network: boolean;
   allowExec: boolean;
 }

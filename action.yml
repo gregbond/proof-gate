@@ -19,13 +19,13 @@ inputs:
   version:
     description: npm version to install.
     required: false
-    default: latest
+    default: "0.2.0"
   network:
-    description: Allow network-backed runtime verifiers.
+    description: Call runtime URLs given as evidence. In mode pr these come from the PR body, so only use it where you trust everyone who can open a PR. GitHub links are always looked up.
     required: false
     default: "false"
   allow-exec:
-    description: Allow command/query verifiers.
+    description: Run commands from the proof block. In mode pr these come from the PR body, so only use it where you trust everyone who can open a PR.
     required: false
     default: "false"
 runs:
@@ -33,7 +33,9 @@ runs:
   steps:
     - name: Install proof-gate
       shell: bash
-      run: npm install -g "@relaxedg/proof-gate@${{ inputs.version }}"
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+      run: npm install -g "@relaxedg/proof-gate@${INPUT_VERSION}"
     - name: Run proof-gate
       shell: bash
       env:
@@ -42,18 +44,25 @@ runs:
         INPUT_PR_BODY_FILE: ${{ inputs.pr-body-file }}
         INPUT_NETWORK: ${{ inputs.network }}
         INPUT_ALLOW_EXEC: ${{ inputs.allow-exec }}
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        args=()
+        args=(--github)
         if [ "${INPUT_NETWORK}" = "true" ]; then args+=(--network); fi
         if [ "${INPUT_ALLOW_EXEC}" = "true" ]; then args+=(--allow-exec); fi
         if [ "${INPUT_MODE}" = "check" ]; then
           proof-gate check "${INPUT_PATH}" "${args[@]}"
           exit $?
         fi
+        if [ "${INPUT_MODE}" != "pr" ]; then
+          echo "mode has to be pr or check, not ${INPUT_MODE}" >&2
+          exit 2
+        fi
         body_file="${INPUT_PR_BODY_FILE}"
         if [ -z "${body_file}" ]; then
-          body_file="${RUNNER_TEMP}/proof-gate-pr-body.md"
+          # Evidence paths are read relative to this file, so it has to sit in the checkout.
+          body_file="$(mktemp "${GITHUB_WORKSPACE}/.proof-gate-XXXXXX")"
+          trap 'rm -f "${body_file}"' EXIT
           node -e "const fs=require('fs'); const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')); fs.writeFileSync(process.argv[1], event.pull_request?.body || '')" "${body_file}"
         fi
         proof-gate check-pr "${body_file}" "${args[@]}"

@@ -5,4 +5,4 @@ proof:
   class: ci
   evidence:
     - type: url
-      value: https://github.com/gregbond/proof-gate/commit/abcdef1
+      value: https://github.com/gregbond/proof-gate/pull/6
