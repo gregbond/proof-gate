@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: gregbond/proof-gate@v0.1
+      - uses: gregbond/proof-gate@v0.2
         with:
           mode: pr
 ```
