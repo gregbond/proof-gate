@@ -19,7 +19,7 @@ inputs:
   version:
     description: npm version to install.
     required: false
-    default: "0.2.0"
+    default: "0.3.0"
   network:
     description: Call runtime URLs given as evidence. In mode pr these come from the PR body, so only use it where you trust everyone who can open a PR. GitHub links are always looked up.
     required: false

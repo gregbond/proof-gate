@@ -21,7 +21,7 @@ Usage:
 
 Options:
   --github      ask GitHub about PR, commit and Actions links
-  --network     the same, and call runtime URLs
+  --network     the same, and call the live addresses given as evidence
   --allow-exec  run commands given as evidence
 
 Examples:

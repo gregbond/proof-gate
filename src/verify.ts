@@ -2,7 +2,8 @@ import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { expectedClassesForState, minDepth, normalizeProofClass, normalizeProofState } from "./config.js";
-import { lookUpGithub, parseGithubLink } from "./github.js";
+import { lookUpGithub, lookUpIncluded, parseGithubLink } from "./github.js";
+import { isCommit, isUrl, liveSha, markerSha } from "./live.js";
 import type { CheckContext, EvidencePointer, ProofBlock, ProofCheckResult, VerifierResult } from "./types.js";
 import type { ProofClass } from "./config.js";
 
@@ -108,18 +109,34 @@ async function verifyCi(evidence: EvidencePointer, block: ProofBlock, ctx: Check
   return pass("ci", "shape", `looks like a GitHub link, not looked up without --github: ${value}`);
 }
 
-function verifyDeploy(evidence: EvidencePointer, block: ProofBlock, ctx: CheckContext): VerifierResult {
+async function verifyDeploy(evidence: EvidencePointer, block: ProofBlock, ctx: CheckContext): Promise<VerifierResult> {
   const value = evidenceValue(evidence);
-  if (!value) return fail("deploy", "deploy evidence needs a release.json path");
+  if (!value) return fail("deploy", "deploy evidence needs a release.json path or the address of the site's version");
   const expectedSha = shaText(evidence.expected_sha || block.expected_sha);
-  if (!expectedSha) return fail("deploy", "deploy evidence needs expected_sha");
-  const filePath = evidenceFile(value, ctx);
-  if (!filePath) return fail("deploy", `release marker does not exist: ${value}`);
-  const marker = firstObject(readJsonFile(filePath));
-  const actualSha = shaText(marker?.sha || marker?.commit || marker?.release_sha);
-  if (!actualSha) return fail("deploy", `release marker has no sha-like field: ${value}`);
-  if (actualSha !== expectedSha) return fail("deploy", `release marker sha mismatch: expected ${expectedSha}, got ${actualSha}`);
-  return pass("deploy", "inspected", `release marker sha matches ${expectedSha}`);
+  const { change, field } = evidence;
+  if (!expectedSha && !change) return fail("deploy", "deploy evidence needs expected_sha or change");
+  let actualSha: string;
+  if (isUrl(value)) {
+    if (!ctx.network) return fail("deploy", "asking a live site for its version requires --network");
+    // A mistyped key would quietly check less than was asked.
+    const unknown = Object.keys(evidence).filter((key) => !["type", "value", "url", "field", "change", "expected_sha"].includes(key));
+    if (unknown.length > 0) return fail("deploy", `version evidence doesn't use ${unknown.join(", ")}`);
+    actualSha = await liveSha(value, field);
+  } else {
+    // A file in the repo can say anything. Only the site knows what it's running.
+    if (evidence.type === "version" || change) return fail("deploy", `version and change need the live site's address, not a file: ${value}`);
+    const filePath = evidenceFile(value, ctx);
+    if (!filePath) return fail("deploy", `release marker does not exist: ${value}`);
+    actualSha = markerSha(readJsonFile(filePath), field);
+  }
+  if (!actualSha) return fail("deploy", `release marker has no ${field ?? "sha-like field"}: ${value}`);
+  if (expectedSha && !isCommit(actualSha, expectedSha)) {
+    // A live answer can be anything, and this output can be a public log.
+    return fail("deploy", `release marker sha mismatch: expected ${expectedSha}, got ${/^[\w.+-]{1,64}$/.test(actualSha) ? actualSha : "something that isn't a version"}`);
+  }
+  if (!change) return pass("deploy", "inspected", `release marker sha matches ${expectedSha}`);
+  const lookup = await lookUpIncluded(change, actualSha);
+  return lookup.ok ? pass("deploy", "inspected", lookup.message) : fail("deploy", lookup.message);
 }
 
 async function verifyRuntime(evidence: EvidencePointer, block: ProofBlock, ctx: CheckContext): Promise<VerifierResult> {
@@ -188,6 +205,7 @@ function verifyNoGo(evidence: EvidencePointer, block: ProofBlock, ctx: CheckCont
 }
 
 async function verifyEvidence(className: ProofClass, evidence: EvidencePointer, block: ProofBlock, ctx: CheckContext): Promise<VerifierResult> {
+  if ((evidence.type === "version" || evidence.change) && className !== "deploy") return fail(className, "version and change need proof.class: deploy");
   switch (className) {
     case "local":
       return verifyLocal(evidence, block, ctx);
@@ -230,6 +248,8 @@ export async function checkProofBlock(block: ProofBlock, options: { filePath?: s
     return { ok: false, id, message: "proof_state=closed_no_go requires a reason" };
   }
   const evidence = evidenceList(block);
+  // One level up it would go unread, and an expected_sha there could pass without it.
+  if ("change" in block || "change" in (block.proof ?? {})) return { ok: false, id, message: "change goes inside proof.evidence" };
   if (evidence.length === 0) return { ok: false, id, message: "proof.evidence requires at least one pointer" };
   if (proofState === "merged" && evidence.every((pointer) => parseGithubLink(evidenceValue(pointer))?.run)) {
     return { ok: false, id, message: "an Actions run can't show a merge, add a link to the PR or commit" };
@@ -250,8 +270,8 @@ export async function checkProofBlock(block: ProofBlock, options: { filePath?: s
       return { ok: false, id, message: error instanceof Error ? error.message : String(error) };
     }
   }
-  const failed = results.find((result) => !result.ok);
-  if (failed && !failed.ok) return { ok: false, id, message: failed.message };
+  const failed = results.filter((result) => !result.ok);
+  if (failed.length > 0) return { ok: false, id, message: failed.map((result) => result.message).join("; ") };
   const passes = results.filter((result): result is Extract<VerifierResult, { ok: true }> => result.ok);
   const depth = minDepth(passes.map((result) => result.depth));
   return { ok: true, id, proofState, className, depth, message: passes.map((result) => result.message).join("; ") };

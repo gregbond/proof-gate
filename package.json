@@ -1,6 +1,6 @@
 {
   "name": "@relaxedg/proof-gate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A tiny CI gate that makes done require class-aware, inspectable evidence.",
   "type": "module",
   "bin": {

@@ -44,6 +44,6 @@ Did the check change what you did next? [Share an example](https://github.com/gr
 
 ## Optional developer tools
 
-The [v0.2 CLI and GitHub Action](docs/cli.md) check structured evidence in tasks and pull requests. A passing URL format check says nothing about whether a change merged. A successful HTTP response alone can’t tell you whether someone completed the task. Read the [verifier limits](docs/cli.md#what-v02-can-and-cannot-prove) before relying on a pass.
+The [v0.3 CLI and GitHub Action](docs/cli.md) check structured evidence in tasks and pull requests. A passing URL format check says nothing about whether a change merged. A successful HTTP response alone can’t tell you whether someone completed the task. Read the [verifier limits](docs/cli.md#what-v03-can-and-cannot-prove) before relying on a pass.
 
 Made by [Greg Bond](https://gregbond.io/proof-gate). [MIT license](LICENSE)

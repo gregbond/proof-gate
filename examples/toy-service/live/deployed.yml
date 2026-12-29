@@ -1,0 +1,11 @@
+# crates.io publishes the commit it runs. This asks whether a merged pull request is in that commit's history.
+id: LIVE-1
+status: done
+proof_state: deployed
+proof:
+  class: deploy
+  evidence:
+    - type: version
+      value: https://crates.io/api/v1/site_metadata
+      field: deployed_sha
+      change: https://github.com/rust-lang/crates.io/pull/15568

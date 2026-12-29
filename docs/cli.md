@@ -143,6 +143,35 @@ A `merged` claim fails without `--github`. The lookup checks the link. It can't 
 
 Set `GITHUB_TOKEN` for private repos.
 
+## Is it live?
+
+```yaml
+id: DEPLOY-12
+status: done
+proof_state: deployed
+proof:
+  class: deploy
+  evidence:
+    - type: version
+      value: https://example.com/version.json
+      change: https://github.com/you/your-site/pull/12
+```
+
+With `--network`, this reads the commit your site says it's running, then asks GitHub whether that commit has the pull request in its history. It still passes after later deploys, because they have it too. Use `expected_sha` instead of `change` when you want one exact commit, or when the code isn't on GitHub.
+
+Your site has to publish its commit first. Either of these works:
+
+- JSON with a `sha`, `commit` or `release_sha` field. For another name, add `field: git.commit.id`
+- a text file that starts with the commit
+
+Publish the full commit. A shortened one can't confirm a full `expected_sha`.
+
+Most hosts give your build the commit in a variable, such as `VERCEL_GIT_COMMIT_SHA`, `CF_PAGES_COMMIT_SHA`, Netlify's `COMMIT_REF`, or `GITHUB_SHA` in Actions. Write it out as the build's last step:
+
+```bash
+echo "{\"commit\":\"$GITHUB_SHA\"}" > dist/version.json
+```
+
 ## GitHub Action
 
 ```yaml
@@ -156,7 +185,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: gregbond/proof-gate@v0.2
+      - uses: gregbond/proof-gate@v0.3
         with:
           mode: pr
 ```
@@ -165,7 +194,7 @@ For a task directory:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: gregbond/proof-gate@v0.2
+- uses: gregbond/proof-gate@v0.3
   with:
     mode: check
     path: examples/toy-service/tasks
@@ -177,27 +206,33 @@ Leave `network` and `allow-exec` off unless you trust everyone who can open a pu
 
 A folder with no proof files fails, and subfolders aren't searched. Point `path` at the folder that holds them.
 
-## What v0.2 can and cannot prove
+## What v0.3 can and cannot prove
 
 `proof-gate` does not magically prove every external truth. It makes proof claims inspectable, class-aware, and verifier-backed with explicit honesty depth.
 
 Current verifier depths:
 
-| Class | v0.2 behavior | Typical depth |
+| Class | v0.3 behavior | Typical depth |
 | --- | --- | --- |
 | local | file exists, or command exits 0 with `--allow-exec` | existence or reran |
 | ci | the look of a GitHub link, or a lookup with `--github` | shape or inspected |
-| deploy | reads release marker and compares SHA | inspected |
+| deploy | reads a release marker, from a file or from the live site with `--network`, and compares it with a SHA. On a live site it can look for a merged change too | inspected |
 | runtime | reads saved receipt, or performs GET with `--network` | inspected or reran |
 | db | reads count receipt, or runs command/query with `--allow-exec` | inspected or reran |
 | visual | verifies screenshot magic bytes | inspected |
 | no-go | requires reason plus non-empty file or URL | inspected or shape |
 
+What a pass on a live site still doesn't tell you:
+
+- **The version is the site's own word.** A marker written before the build finished, or left out of a rollback, can be wrong. One request also reads one server, and may get a cached copy.
+- **It can't tell that the address is your site.** In a pull request, whoever wrote the proof chose the address.
+- **In the history isn't the same as in effect.** A change that was merged and later reverted is still in the running commit's history. So is one behind a switch that's off. Pair the version with a check of what the change did.
+
 The class to verifier seam is the product. Richer adapters should raise claims from `existence` or `shape` to `inspected` or `reran`.
 
 ## Contributing
 
-v0.2 is intentionally small. The most useful contributions are new verifiers that raise honesty depth from `existence` or `shape` to `inspected` or `reran`, especially for real CI, deploy, runtime, DB, and issue-tracker workflows.
+v0.3 is intentionally small. The most useful contributions are new verifiers that raise honesty depth from `existence` or `shape` to `inspected` or `reran`, especially for real CI, deploy, runtime, DB, and issue-tracker workflows.
 
 If you try `proof-gate` and it does not fit where your team declares "done," please open an issue with:
 

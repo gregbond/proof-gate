@@ -59,3 +59,23 @@ export async function lookUpGithub(url: string, state: ProofState, fetchFn: type
     return { ok: false, message: `${error instanceof Error ? error.message : String(error)}: ${url}` };
   }
 }
+
+/** Ask GitHub whether the running commit has a merged change in its history. It still does after later deploys. */
+export async function lookUpIncluded(url: unknown, running: string, fetchFn: typeof fetch = fetch): Promise<Lookup> {
+  const link = typeof url === "string" ? parseGithubLink(url) : undefined;
+  if (!link || link.run) return { ok: false, message: `change has to be one link to a GitHub PR or commit: ${url}` };
+  if (!/^[0-9a-f]{7,40}$/i.test(running)) return { ok: false, message: `the running version isn't a commit, so it can't be compared with ${url}` };
+  let landed = link.sha;
+  try {
+    if (link.pull) {
+      const pull = await get(`${link.repo}/pulls/${link.pull}`, fetchFn);
+      if (pull.merged !== true || typeof pull.merge_commit_sha !== "string") return { ok: false, message: `PR ${link.pull} is ${pull.state} and not merged: ${url}` };
+      landed = pull.merge_commit_sha;
+    }
+    const { status } = await get(`${link.repo}/compare/${landed}...${running}`, fetchFn);
+    const included = status === "ahead" || status === "identical";
+    return { ok: included, message: `running ${running.slice(0, 7)}, ${included ? "with" : "without"} this in its history: ${url}` };
+  } catch (error) {
+    return { ok: false, message: `${error instanceof Error ? error.message : String(error)}: ${url}, compared with running ${running.slice(0, 7)}` };
+  }
+}

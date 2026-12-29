@@ -10,6 +10,10 @@ export interface EvidencePointer {
   expected_sha?: string;
   expected_status?: number;
   expected_count?: number;
+  /** Where a release marker keeps its commit, such as git.commit.id. */
+  field?: string;
+  /** The GitHub PR or commit that has to be part of what's running. */
+  change?: string;
 }
 
 export interface ProofDetails {
